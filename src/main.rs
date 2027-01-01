@@ -105,42 +105,44 @@ async fn ping(args: &Arguments, command: &PingCommand) -> Result<()> {
 }
 
 fn print_icon(command: &PingCommand, data: &Value) -> Result<Option<((u16, u16), u16)>> {
-    let mut saved_position = None;
-    if command.icon_size > 0
-        && let Some(favicon) = data
-            .get("favicon")
-            .and_then(|value| value.as_str())
-            .and_then(|string| string.split_once(','))
-    {
-        let mut position = cursor::position()?;
-        let space = terminal_size().1 - position.1 - 1;
-        if space < command.icon_size {
-            position.1 = position.1.saturating_sub(command.icon_size - space);
-        }
-        saved_position = Some((
-            position,
-            command.padding.unwrap_or(command.icon_size * 2 + 1),
-        ));
+    if command.icon_size == 0 {
+        return Ok(None);
+    }
+    let Some(favicon) = data
+        .get("favicon")
+        .and_then(|value| value.as_str())
+        .and_then(|string| string.split_once(','))
+    else {
+        return Ok(None);
+    };
 
-        let image = ImageReader::new(Cursor::new(BASE64_STANDARD.decode(favicon.1)?))
-            .with_guessed_format()?
-            .decode()?;
-        let use_sixel = viuer::get_kitty_support() == viuer::KittySupport::None;
-        viuer::print(
-            &image,
-            &Config {
-                absolute_offset: false,
-                height: Some(u32::from(command.icon_size)),
-                transparent: true,
-                use_sixel,
-                ..Config::default()
-            },
-        )?;
+    let mut position = cursor::position()?;
+    let space = terminal_size().1 - position.1 - 1;
+    if space < command.icon_size {
+        position.1 = position.1.saturating_sub(command.icon_size - space);
     }
-    if let Some((position, _)) = saved_position {
-        stdout().execute(MoveTo(position.0, position.1))?;
-    }
-    Ok(saved_position)
+
+    let image = ImageReader::new(Cursor::new(BASE64_STANDARD.decode(favicon.1)?))
+        .with_guessed_format()?
+        .decode()?;
+    let use_sixel = viuer::get_kitty_support() == viuer::KittySupport::None;
+    let (width, _) = viuer::print(
+        &image,
+        &Config {
+            absolute_offset: false,
+            height: Some(u32::from(command.icon_size)),
+            transparent: true,
+            use_sixel,
+            ..Config::default()
+        },
+    )?;
+    stdout().execute(MoveTo(position.0, position.1))?;
+
+    let padding = match command.padding {
+        Some(padding) => padding,
+        None => u16::try_from(width)? + 1,
+    };
+    Ok(Some((position, padding)))
 }
 
 fn print_server(
